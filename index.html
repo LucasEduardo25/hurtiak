@@ -255,13 +255,16 @@ function bars2(lab,a,b){
 function hb(rows){const mx=Math.max(1,...rows.map(r=>r.v));return `<div class="hb">${rows.map(r=>`<span>${r.l}</span><span class="t"><i style="width:${r.v/mx*100}%;background:${r.c}"></i></span><b>${R(r.v)}</b>`).join('')}</div>`}
 async function vIni(){
  const now=new Date(),from=new Date(now.getFullYear(),now.getMonth()-5,1).toISOString();
- const [s,ib,sa,pa,cu,rp]=await Promise.all([
+ const ms0=new Date(now.getFullYear(),now.getMonth(),1).toISOString();
+ const [s,ib,sa,pa,cu,rp,pf]=await Promise.all([
   run(SB.from('dashboard_summary').select('*').eq('organization_id',ORG).maybeSingle()),
   all(()=>SB.from('installment_balances').select('customer_id,due_date,balance,payment_status,days_overdue').eq('organization_id',ORG).eq('installment_status','open').gt('balance',0).order('due_date').order('installment_id')),
   all(()=>SB.from('sales').select('sale_date,total_amount').eq('organization_id',ORG).eq('status','active').gte('sale_date',from).order('sale_date').order('id')),
   all(()=>SB.from('payments').select('received_at,amount').eq('organization_id',ORG).eq('status','confirmed').gte('received_at',from).order('received_at').order('id')),
   cust(),
-  run(SB.from('payments').select('id,customer_id,amount,method,status,received_at').eq('organization_id',ORG).order('received_at',{ascending:false}).limit(5))]);
+  run(SB.from('payments').select('id,customer_id,amount,method,status,received_at').eq('organization_id',ORG).order('received_at',{ascending:false}).limit(5)),
+  all(()=>SB.from('sale_profit').select('revenue,cost').eq('organization_id',ORG).eq('status','active').eq('has_cost',true).gte('sale_date',ms0).order('sale_id'))]);
+ const pr=pf.reduce((a,x)=>a+ +x.revenue,0),pc=pf.reduce((a,x)=>a+ +x.cost,0),pm0=pr>0?(pr-pc)/pr*100:null;
  const mk=d=>d.getFullYear()+'-'+d.getMonth();
  const ms=[...Array(6)].map((_,i)=>new Date(now.getFullYear(),now.getMonth()-5+i,1)),vm={},pm={};
  sa.forEach(x=>{const k=mk(new Date(x.sale_date));vm[k]=(vm[k]||0)+ +x.total_amount});
@@ -277,7 +280,7 @@ async function vIni(){
  <section class="hero" aria-label="Total a receber"><small>Total a receber</small><div class="big">${R(tot)}</div>
  <div class="comp" role="img" aria-label="${R(avv)} a vencer e ${R(odv)} em atraso">${avv>0?`<i style="width:${avv/tot*100}%;background:var(--ac)"></i>`:''}${odv>0?`<i style="width:${odv/tot*100}%;background:var(--neg)"></i>`:''}</div>
  <div class="leg"><span><i class="sw" style="background:var(--ac)"></i>A vencer <b>${R(avv)}</b></span><span><i class="sw" style="background:var(--neg)"></i>Em atraso <b>${R(odv)}</b></span></div></section>
- <div class="kpis"><div class="kpi"><small>Recebido no mês</small><b class="ok">${R(rmo)}</b></div><div class="kpi"><small>Vendido no mês</small><b>${R(vmo)}</b></div><div class="kpi"><small>Parcelas em atraso</small><b class="${s?.overdue_installments?'neg':''}">${s?.overdue_installments||0}</b><small>${s?.overdue_over_30_days||0} com mais de 30 dias</small></div><div class="kpi"><small>Clientes devendo</small><b>${nd}</b></div></div>
+ <div class="kpis"><div class="kpi"><small>Recebido no mês</small><b class="ok">${R(rmo)}</b></div><div class="kpi"><small>Vendido no mês</small><b>${R(vmo)}</b></div><div class="kpi"><small>Parcelas em atraso</small><b class="${s?.overdue_installments?'neg':''}">${s?.overdue_installments||0}</b><small>${s?.overdue_over_30_days||0} com mais de 30 dias</small></div><div class="kpi"><small>Clientes devendo</small><b>${nd}</b></div><div class="kpi"><small>Margem no mês</small><b>${pm0==null?'sem custo':pm0.toFixed(1).replace('.',',')+'%'}</b><small>${pm0==null?'informe o custo nas vendas':'lucro '+R(pr-pc)+' em '+pf.length+' venda(s)'}</small></div></div>
  ${!tot&&!sa.length?`<div class="empty"><p>Nada lançado ainda. Na aba Vender, mande a foto da primeira venda.</p><button class="btn pri" onclick="go('venda')">Lançar a primeira venda</button></div>`:''}
  <div class="cols"><section class="sec"><div class="sh"><h2>Vendas e recebimentos</h2></div><div class="legend"><span><i class="sw" style="background:var(--ac)"></i>Vendido</span><span><i class="sw" style="background:var(--ok)"></i>Recebido</span></div>${bars2(lab,vv,rr)}</section>
  <section class="sec"><div class="sh"><h2>Quando as parcelas vencem</h2></div>${hb([{l:'Em atraso',v:B[0],c:'var(--neg)'},{l:'Próximos 7 dias',v:B[1],c:'var(--ac)'},{l:'De 8 a 14 dias',v:B[2],c:'var(--ac)'},{l:'De 15 a 30 dias',v:B[3],c:'var(--ac)'},{l:'Depois de 30 dias',v:B[4],c:'var(--ac)'}])}</section></div>
@@ -315,18 +318,20 @@ async function sc(ev,id){
 /* ---------- Ficha do cliente ---------- */
 async function vFic(id){
  FC=id;
- const [c,du,sl,ph]=await Promise.all([
+ const [c,du,sl,ph,pf]=await Promise.all([
   run(SB.from('customers').select('*').eq('id',id).single()),
   run(SB.from('installment_balances').select('installment_id,customer_id,due_date,balance,original_amount,payment_status,days_overdue').eq('customer_id',id).eq('installment_status','open').gt('balance',0).order('due_date')),
   run(SB.from('sales').select('id,sale_number,description,sale_date,total_amount,status').eq('customer_id',id).order('sale_date',{ascending:false}).limit(6)),
-  run(SB.from('payments').select('id,amount,method,status,received_at').eq('customer_id',id).order('received_at',{ascending:false}).limit(8))]);
+  run(SB.from('payments').select('id,amount,method,status,received_at').eq('customer_id',id).order('received_at',{ascending:false}).limit(8)),
+  run(SB.from('sale_profit').select('sale_id,cost,profit,margin_pct').eq('customer_id',id))]);
+ const PF=Object.fromEntries(pf.map(x=>[x.sale_id,x]));
  FD=du;const t=du.reduce((a,x)=>a+Math.round(x.balance*100),0)/100,oc=du.filter(x=>x.payment_status=='overdue').reduce((a,x)=>a+Math.round(x.balance*100),0)/100,w=wa(c,t);
  $('#v').innerHTML=`<button class="lk" onclick="go('cli')">Voltar aos clientes</button>
  <div class="fh">${av(c.nickname||c.full_name,1)}<div><h1>${E(c.nickname||c.full_name)}</h1><small>${E([c.nickname?c.full_name:'',fph(c.whatsapp),c.address].filter(Boolean).join(', '))}</small></div></div>
  <section class="hero"><small>Saldo em aberto</small><div class="fb ${oc>0?'neg':''}">${R(t)}</div><p class="mut">${du.length} parcela(s) em aberto${oc>0?`, ${R(oc)} em atraso`:''}</p>
  <div class="btns" style="margin-top:14px">${t>0?`<button class="btn pri" onclick="rg()">Receber valor</button>`:''}${w&&t>0?`<a class="btn wa" href="${w}" target="_blank" rel="noopener">Cobrar no WhatsApp</a>`:''}<button class="btn" onclick="nc('${id}')">Editar</button></div></section>
  <section class="sec"><div class="sh"><h2>Parcelas em aberto</h2></div><ul class="rl p">${du.map((x,i)=>{const late=x.payment_status=='overdue',part=+x.balance<+x.original_amount;return `<li${late?' class="late"':''}><div class="who"><b>${D(x.due_date)}</b><small class="${late?'neg':''}">${late?x.days_overdue+' dias de atraso':'A vencer'}${part?', de '+R(x.original_amount):''}</small></div><span class="amt">${R(x.balance)}</span><div class="acts"><button class="btn sm" onclick="rc(${i})">Receber esta parcela</button></div></li>`}).join('')||'<li class="none"><div class="empty"><p>Sem parcelas em aberto.</p></div></li>'}</ul></section>
- <section class="sec"><div class="sh"><h2>Compras</h2></div><ul class="rl p">${sl.map(s=>{const cx=s.status=='canceled';return `<li><div class="who${cx?' off':''}"><b>${E(s.description||'Venda')}</b><small>Venda ${s.sale_number}, ${D(iso(new Date(s.sale_date)))}${cx?', cancelada':''}</small></div><span class="amt${cx?' off':''}">${R(s.total_amount)}</span>${ADM&&!cx?`<div class="acts"><button class="btn sm danger" onclick="cs('${s.id}')">Cancelar venda</button></div>`:''}</li>`}).join('')||'<li class="none"><div class="empty"><p>Nenhuma compra ainda.</p></div></li>'}</ul></section>
+ <section class="sec"><div class="sh"><h2>Compras</h2></div><ul class="rl p">${sl.map(s=>{const cx=s.status=='canceled';return `<li><div class="who${cx?' off':''}"><b>${E(s.description||'Venda')}</b><small>Venda ${s.sale_number}, ${D(iso(new Date(s.sale_date)))}${cx?', cancelada':''}${!cx&&PF[s.id]?.margin_pct!=null?', custo '+R(PF[s.id].cost)+', margem '+String(PF[s.id].margin_pct).replace('.',',')+'%':''}</small></div><span class="amt${cx?' off':''}">${R(s.total_amount)}</span>${ADM&&!cx?`<div class="acts"><button class="btn sm" onclick="ed('${s.id}')">Editar</button><button class="btn sm danger" onclick="cs('${s.id}')">Cancelar venda</button></div>`:''}</li>`}).join('')||'<li class="none"><div class="empty"><p>Nenhuma compra ainda.</p></div></li>'}</ul></section>
  <section class="sec"><div class="sh"><h2>Recebimentos</h2></div><ul class="rl p">${ph.map(p=>{const rv=p.status=='reversed';return `<li><div class="who${rv?' off':''}"><b>${new Date(p.received_at).toLocaleDateString('pt-BR')}</b><small>${M[p.method]||''}${rv?', estornado':''}</small></div><span class="amt${rv?' off':''}">${R(p.amount)}</span>${ADM&&!rv?`<div class="acts"><button class="btn sm danger" onclick="es('${p.id}')">Estornar</button></div>`:''}</li>`}).join('')||'<li class="none"><div class="empty"><p>Nenhum recebimento ainda.</p></div></li>'}</ul></section>`}
 function rc(i){
  const x=FD[i];PK=crypto.randomUUID();
@@ -345,6 +350,52 @@ async function payAll(ev){
  const al=[];let r=c;for(const x of FD){if(r<=0)break;const t=Math.min(r,Math.round(x.balance*100));al.push({installment_id:x.installment_id,amount:t/100});r-=t}
  b.disabled=true;
  try{await run(SB.rpc('register_payment_transaction',{p_organization_id:ORG,p_customer_id:FC,p_amount:c/100,p_method:f.m.value,p_allocations:al,p_idempotency_key:PK,p_notes:null,p_received_at:new Date().toISOString()}));cl();toast('Recebimento registrado.');go('fic',FC)}catch{b.disabled=false}}
+
+/* editar venda */
+let ED=null;
+const n2=v=>Math.round((+String(v).replace(',','.')||0)*100)/100;
+async function ed(sid){
+ try{
+  const [it,ins,sl]=await Promise.all([
+   run(SB.from('sale_items').select('id,description,quantity,unit_cost,unit_price').eq('sale_id',sid).order('id')),
+   run(SB.from('installments').select('id,number,due_date,amount').eq('sale_id',sid).order('number')),
+   run(SB.from('sales').select('description').eq('id',sid).single())]);
+  const pa=ins.length?await run(SB.from('payment_allocations').select('id').in('installment_id',ins.map(x=>x.id)).limit(1)):[];
+  ED={sid,lock:pa.length>0,ds:sl.description||'',it:it.map(x=>({id:x.id,d:x.description,q:+x.quantity,c:+x.unit_cost,p:+x.unit_price})),ins:ins.map(x=>({d:x.due_date,a:+x.amount})),rs:''};
+  edr()}catch{}}
+function edt(){const t=ED.it.reduce((a,i)=>a+Math.round(i.q*i.p*100),0)/100,c=ED.it.reduce((a,i)=>a+Math.round(i.q*i.c*100),0)/100,s=ED.ins.reduce((a,x)=>a+Math.round(x.a*100),0)/100;return{t,c,s}}
+function edm(){const {t,c,s}=edt(),e=$('#edm');if(!e)return;
+ e.innerHTML=`Total da venda: <b>${R(t)}</b>${c>0&&t>0?`<br>${mgt(t,c)}`:''}${!ED.lock?`<br>Soma das parcelas: <b class="${Math.abs(s-t)>0.004?'neg':''}">${R(s)}</b>${Math.abs(s-t)>0.004?' (precisa ser igual ao total)':''}`:''}`}
+function edr(){
+ const L=ED.lock;
+ od(`<form onsubmit="eds(event)"><h2>Editar venda</h2>
+ ${L?`<p class="mut">Esta venda já tem recebimentos. Por isso só dá para mudar a descrição e o custo. Para mudar valores, estorne os recebimentos antes.</p>`:''}
+ <label>Descrição<input value="${E(ED.ds)}" maxlength="240" oninput="ED.ds=this.value"></label>
+ <b>Itens</b>
+ ${ED.it.map((i,k)=>`<div class="dsec">${L?`<p>${E(i.d)}: ${i.q} x ${R(i.p)}</p>`:`<label>Item<input value="${E(i.d)}" maxlength="240" oninput="ED.it[${k}].d=this.value"></label><div class="row"><label>Qtd<input type="number" step="any" min="0.001" value="${i.q}" oninput="ED.it[${k}].q=+this.value||0;edm()"></label><label>Preço un. (R$)<input type="number" step="0.01" min="0" value="${i.p}" oninput="ED.it[${k}].p=n2(this.value);edm()"></label></div>`}
+  <label>Custo un. (R$)<input type="number" step="0.01" min="0" value="${i.c||''}" inputmode="decimal" oninput="ED.it[${k}].c=n2(this.value);edm()"></label>${!L&&ED.it.length>1?`<button type="button" class="lk" onclick="edx(${k})">Remover item</button>`:''}</div>`).join('')}
+ ${!L?`<button type="button" class="lk" onclick="ED.it.push({d:'',q:1,c:0,p:0});edr()">Adicionar item</button>
+ <b>Parcelas</b>
+ ${ED.ins.map((x,k)=>`<div class="row"><label>Vencimento<input type="date" value="${x.d}" required oninput="ED.ins[${k}].d=this.value"></label><label>Valor (R$)<input type="number" step="0.01" min="0.01" value="${x.a}" oninput="ED.ins[${k}].a=n2(this.value);edm()"></label></div>${ED.ins.length>1?`<button type="button" class="lk" onclick="edy(${k})">Remover parcela</button>`:''}`).join('')}
+ <button type="button" class="lk" onclick="ED.ins.push({d:'',a:0});edr()">Adicionar parcela</button>`:''}
+ <p id="edm" class="mut"></p>
+ <label>Motivo da edição<textarea rows="2" required oninput="ED.rs=this.value">${E(ED.rs)}</textarea></label>
+ <div class="row"><button type="button" class="btn" onclick="cl()">Voltar</button><button class="btn pri">Salvar alterações</button></div></form>`);edm()}
+function edx(k){ED.it.splice(k,1);edr()}
+function edy(k){ED.ins.splice(k,1);edr()}
+async function eds(ev){
+ ev.preventDefault();const b=ev.target.querySelector('.pri'),{t,s}=edt();
+ if(!ED.lock){
+  if(ED.it.some(i=>!(i.q>0)))return toast('Todos os itens precisam de quantidade maior que zero.');
+  if(!(t>0))return toast('O valor da venda precisa ser maior que zero.');
+  if(ED.ins.some(x=>!x.d||!(x.a>0)))return toast('Preencha o vencimento e o valor de todas as parcelas.');
+  if(Math.abs(s-t)>0.004)return toast('A soma das parcelas precisa ser igual ao total da venda.')}
+ b.disabled=true;
+ try{
+  const m=await run(SB.rpc('edit_sale',{p_organization_id:ORG,p_sale_id:ED.sid,p_description:ED.ds,
+   p_items:ED.it.map(i=>({id:i.id,description:i.d,quantity:i.q,unit_cost:i.c,unit_price:i.p})),
+   p_installments:ED.lock?null:ED.ins.map(x=>({due_date:x.d,amount:x.a})),p_reason:ED.rs}));
+  cl();toast('Venda atualizada.');go('fic',FC)}catch{b.disabled=false}}
 function es(pid){why('Estornar recebimento','Estornar recebimento',async r=>{await run(SB.rpc('reverse_payment',{p_organization_id:ORG,p_payment_id:pid,p_reason:r}));toast('Recebimento estornado.');go('fic',FC)})}
 function cs(sid){why('Cancelar venda','Cancelar venda',async r=>{await run(SB.rpc('cancel_sale',{p_organization_id:ORG,p_sale_id:sid,p_reason:r}));toast('Venda cancelada.');go('fic',FC)})}
 /* ---------- Vender: chat por foto e lançamento manual ---------- */
@@ -397,7 +448,7 @@ async function snd(ev){
  try{
   const r=await ai(body),k=CH.m.findIndex(m=>m.card),dr=r.draft;
   CH.m.forEach(m=>m.card=false);
-  if(dr.venda_encontrada||dr.itens.length||dr.cliente.nome_completo){CH.d=dr;CH.nw=false;CH.m.push({r:'bot',t:r.reply,card:true})}
+  if(dr.venda_encontrada||dr.itens.length||dr.cliente.nome_completo){if(CH.d&&CH.d.custo)dr.custo=CH.d.custo;CH.d=dr;CH.nw=false;CH.m.push({r:'bot',t:r.reply,card:true})}
   else{CH.m.push({r:'bot',t:r.reply});if(k>=0)CH.m[k].card=true}
  }catch(e){
   Object.assign(CH,sent);inp.value=t;
@@ -412,6 +463,9 @@ function mt(d){
  if(!f&&c.nome_completo){const n=nz(c.nome_completo);f=CU.find(x=>nz(x.full_name)==n)}
  if(!f&&c.apelido){const n=nz(c.apelido);f=CU.find(x=>x.nickname&&nz(x.nickname)==n)}
  return f||null}
+const mgt=(rev,c)=>{if(!(c>0)||!(rev>0))return'';const m=(rev-c)/rev*100;return 'Lucro '+R(rev-c)+', margem '+m.toFixed(1).replace('.',',')+'%'};
+function sc(v){CH.d.custo=Math.max(0,+v||0);const e=$('#mg');if(e)e.textContent=mgt(cents(CH.d).t/100,CH.d.custo)}
+const uc=(d,i)=>{const t=cents(d).t;if(!(d.custo>0)||!t||!(i.quantidade>0))return 0;return Math.round(d.custo*100*(i.quantidade*i.preco_unitario*100/t)/i.quantidade)/100};
 const cents=d=>({t:d.itens.reduce((a,i)=>a+Math.round(i.quantidade*i.preco_unitario*100),0),s:d.parcelas.reduce((a,p)=>a+Math.round(p.valor*100),0)});
 function miss(d){
  const v=[],c=d.cliente||{},m=mt(d),{t,s}=cents(d);
@@ -425,7 +479,7 @@ function dc(d){
  const m=mt(d),c=d.cliente,use=m&&!CH.nw,{t,s}=cents(d),v=miss(d),qn=q=>Number.isInteger(q)?q:String(q).replace('.',','),ct=[c.whatsapp&&fph(c.whatsapp),c.endereco].filter(Boolean).join(', ');
  return `<div class="dr">
  <div class="dsec"><b>Cliente</b>${use?`<p>${E(m.nickname||m.full_name)} <span class="tag ok">já cadastrado</span></p><small>${E(m.full_name)}</small>`:`<p>${E(c.nome_completo||'Nome não identificado')} <span class="tag">novo cadastro</span></p>`}${ct?`<br><small>${E(ct)}</small>`:''}${m?`<br><button class="lk" onclick="CH.nw=!CH.nw;rd()">${CH.nw?'Usar o cadastro existente':'Cadastrar como novo cliente'}</button>`:''}</div>
- <div class="dsec"><b>${E(d.descricao||'Itens da venda')}</b><div class="dl">${d.itens.map(i=>`<span>${qn(i.quantidade)} x ${E(i.descricao)}</span><span class="n">${R(i.quantidade*i.preco_unitario)}</span>`).join('')||'<span>Nenhum item encontrado</span><span></span>'}</div><div class="dl tot"><span>Total da venda</span><span class="n">${R(t/100)}</span></div><small>Data da venda: ${D(d.data_venda||iso(new Date()))}${d.data_venda?'':' (hoje)'}</small></div>
+ <div class="dsec"><b>${E(d.descricao||'Itens da venda')}</b><div class="dl">${d.itens.map(i=>`<span>${qn(i.quantidade)} x ${E(i.descricao)}</span><span class="n">${R(i.quantidade*i.preco_unitario)}</span>`).join('')||'<span>Nenhum item encontrado</span><span></span>'}</div><div class="dl tot"><span>Total da venda</span><span class="n">${R(t/100)}</span></div><label>Quanto você pagou nos produtos (R$, opcional)<input type="number" step="0.01" min="0" inputmode="decimal" value="${d.custo||''}" oninput="sc(this.value)"></label><small id="mg">${mgt(t/100,d.custo)}</small><small>Data da venda: ${D(d.data_venda||iso(new Date()))}${d.data_venda?'':' (hoje)'}</small></div>
  <div class="dsec"><b>Parcelas</b><div class="dl">${d.parcelas.map((p,i)=>`<span>${i+1}ª, ${p.vencimento?D(p.vencimento):'sem data'}</span><span class="n">${R(p.valor)}</span>`).join('')||'<span>Nenhuma parcela encontrada</span><span></span>'}</div></div>
  ${d.observacoes?`<small>${E(d.observacoes)}</small>`:''}
  ${d.incertezas.length?`<div class="note"><b>Confira estes pontos:</b><ul>${d.incertezas.map(x=>`<li>${E(x)}</li>`).join('')}</ul></div>`:''}
@@ -447,7 +501,7 @@ async function conf(){
    if(m&&!CH.nw)cid=m.id;
    else{const r=await run(SB.from('customers').insert({organization_id:ORG,full_name:c.nome_completo,nickname:c.apelido||null,whatsapp:c.whatsapp||null,address:c.endereco||null,created_by:USER}).select('id').single());cid=r.id;CH.cid=cid;CU=[]}}
   const {t}=cents(d),ds=(d.descricao||d.itens[0].descricao).slice(0,240);
-  const id=await run(SB.rpc('create_sale_transaction',{p_organization_id:ORG,p_customer_id:cid,p_sale_type:'new',p_description:ds,p_sale_date:(d.data_venda||iso(new Date()))+'T12:00:00-03:00',p_items:d.itens.map(i=>({description:i.descricao,quantity:i.quantidade,unit_cost:0,unit_price:i.preco_unitario})),p_installments:d.parcelas.map(p=>({due_date:p.vencimento,amount:p.valor})),p_discount:0,p_notes:[d.observacoes,'Lançada pela venda rápida por foto.'].filter(Boolean).join('\n')}));
+  const id=await run(SB.rpc('create_sale_transaction',{p_organization_id:ORG,p_customer_id:cid,p_sale_type:'new',p_description:ds,p_sale_date:(d.data_venda||iso(new Date()))+'T12:00:00-03:00',p_items:d.itens.map(i=>({description:i.descricao,quantity:i.quantidade,unit_cost:uc(d,i),unit_price:i.preco_unitario})),p_installments:d.parcelas.map(p=>({due_date:p.vencimento,amount:p.valor})),p_discount:0,p_notes:[d.observacoes,'Lançada pela venda rápida por foto.'].filter(Boolean).join('\n')}));
   let fe='';
   if(CH.save&&CH.blob){
    const path=ORG+'/'+id+'/'+Date.now()+'.jpg',{error}=await SB.storage.from('sale-attachments').upload(path,CH.blob,{contentType:'image/jpeg'});
@@ -465,7 +519,7 @@ async function conf(){
 /* lançamento manual */
 function man(){
  if(!CU.length){$('#vb').innerHTML=`<div class="empty"><p>Cadastre um cliente antes de lançar uma venda manual.</p><button class="btn pri" onclick="nc()">Novo cliente</button></div>`;return}
- $('#vb').innerHTML=`<form id="sf" onsubmit="vs(event)" oninput="pv()"><label>Cliente<select name="c">${CU.map(c=>`<option value="${c.id}">${E(c.nickname?c.nickname+' ('+c.full_name+')':c.full_name)}</option>`).join('')}</select></label><div class="row"><label>Origem<select name="t"><option value="new">Venda nova</option><option value="legacy_migration">Do caderno antigo</option></select></label><label>Data da venda<input name="sd" type="date" required value="${iso(new Date())}"></label></div><label>Descrição<input name="ds" required maxlength="240" placeholder="Ex.: tênis e meias"></label><label>Valor total (R$)<input name="v" type="number" step="0.01" min="0.01" required inputmode="decimal"></label><div class="row"><label>Parcelas<input name="n" type="number" min="1" max="60" value="1"></label><label>Intervalo<select name="i"><option value="7">Semanal</option><option value="15">Quinzenal</option><option value="m" selected>Mensal</option></select></label><label>1º vencimento<input name="f" type="date" required value="${iso(new Date(Date.now()+30*864e5))}"></label></div><label>Foto da folha do caderno (opcional)<input name="p" type="file" accept="image/*"></label><ul class="rl p" id="pvw"></ul><p style="margin-top:14px"><button class="btn pri">Lançar venda</button></p></form>`;pv()}
+ $('#vb').innerHTML=`<form id="sf" onsubmit="vs(event)" oninput="pv()"><label>Cliente<select name="c">${CU.map(c=>`<option value="${c.id}">${E(c.nickname?c.nickname+' ('+c.full_name+')':c.full_name)}</option>`).join('')}</select></label><div class="row"><label>Origem<select name="t"><option value="new">Venda nova</option><option value="legacy_migration">Do caderno antigo</option></select></label><label>Data da venda<input name="sd" type="date" required value="${iso(new Date())}"></label></div><label>Descrição<input name="ds" required maxlength="240" placeholder="Ex.: tênis e meias"></label><label>Valor total (R$)<input name="v" type="number" step="0.01" min="0.01" required inputmode="decimal"></label><label>Quanto você pagou nos produtos (R$, opcional)<input name="cu" type="number" step="0.01" min="0" inputmode="decimal"></label><div class="row"><label>Parcelas<input name="n" type="number" min="1" max="60" value="1"></label><label>Intervalo<select name="i"><option value="7">Semanal</option><option value="15">Quinzenal</option><option value="m" selected>Mensal</option></select></label><label>1º vencimento<input name="f" type="date" required value="${iso(new Date(Date.now()+30*864e5))}"></label></div><label>Foto da folha do caderno (opcional)<input name="p" type="file" accept="image/*"></label><ul class="rl p" id="pvw"></ul><p style="margin-top:14px"><button class="btn pri">Lançar venda</button></p></form>`;pv()}
 function pl(f){
  if(!f.f.value)return{tot:0,L:[]};
  const tc=Math.round((+f.v.value||0)*100),n=Math.max(1,+f.n.value|0),bc=Math.floor(tc/n),a=new Date(f.f.value+'T12:00'),L=[];
@@ -473,13 +527,13 @@ function pl(f){
  return{tot:tc/100,L}}
 function pv(){
  const f=$('#sf');if(!f)return;const {tot,L}=pl(f);
- $('#pvw').innerHTML=L.map((x,k)=>`<li><div class="who"><b>Parcela ${k+1}</b><small>Vence em ${D(x.due_date)}</small></div><span class="amt">${R(x.amount)}</span></li>`).join('')+`<li><div class="who"><b>Total da venda</b></div><span class="amt">${R(tot)}</span></li>`}
+ $('#pvw').innerHTML=L.map((x,k)=>`<li><div class="who"><b>Parcela ${k+1}</b><small>Vence em ${D(x.due_date)}</small></div><span class="amt">${R(x.amount)}</span></li>`).join('')+`<li><div class="who"><b>Total da venda</b></div><span class="amt">${R(tot)}</span></li>`+(mgt(tot,+f.cu.value)?`<li><div class="who"><b>${mgt(tot,+f.cu.value)}</b></div></li>`:'')}
 async function vs(ev){
  ev.preventDefault();const f=ev.target,{tot,L}=pl(f),b=f.querySelector('.pri'),ds=f.ds.value.trim();
  if(!L.length||L.some(x=>x.amount<=0))return toast('O valor é pequeno demais para esse número de parcelas.');
  b.disabled=true;
  try{
-  const id=await run(SB.rpc('create_sale_transaction',{p_organization_id:ORG,p_customer_id:f.c.value,p_sale_type:f.t.value,p_description:ds,p_sale_date:f.sd.value+'T12:00:00-03:00',p_items:[{description:ds,quantity:1,unit_cost:0,unit_price:tot}],p_installments:L,p_discount:0,p_notes:null}));
+  const id=await run(SB.rpc('create_sale_transaction',{p_organization_id:ORG,p_customer_id:f.c.value,p_sale_type:f.t.value,p_description:ds,p_sale_date:f.sd.value+'T12:00:00-03:00',p_items:[{description:ds,quantity:1,unit_cost:Math.round((+f.cu.value||0)*100)/100,unit_price:tot}],p_installments:L,p_discount:0,p_notes:null}));
   const p=f.p.files[0];
   if(p){const path=ORG+'/'+id+'/'+Date.now()+'.jpg',{error}=await SB.storage.from('sale-attachments').upload(path,p,{contentType:p.type});
    if(error)toast('Venda lançada, mas a foto não foi enviada: '+error.message);else await run(SB.from('sale_attachments').insert({organization_id:ORG,sale_id:id,storage_path:path}))}
